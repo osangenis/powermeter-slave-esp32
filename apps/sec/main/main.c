@@ -31,7 +31,7 @@ static void on_wallbox_status(const wallbox_status_t *status, void *user_ctx)
 
 void app_main(void)
 {
-    board_display_init();
+    ESP_ERROR_CHECK(board_display_init());
     ui_common_init();
     screen_init();
 

@@ -1,0 +1,10 @@
+menu "COLL"
+
+    config COLL_DEMO_MODE
+        bool "Demo mode: show random readings instead of reading the meter"
+        default n
+        help
+            For checking the screen without a meter. Wi-Fi, the link to SEC
+            and the EM112 driver are not started.
+
+endmenu

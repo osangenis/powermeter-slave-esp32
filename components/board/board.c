@@ -1,14 +1,144 @@
+#include <sys/lock.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_check.h"
+#include "esp_timer.h"
+#include "driver/gpio.h"
+#include "driver/spi_master.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_st7789.h"
+#include "lvgl.h"
 #include "board.h"
 
-esp_err_t board_display_init(void)
-{
-    return ESP_ERR_NOT_SUPPORTED; /* TODO: move the LCD + LVGL bring-up from examples/hello_world */
-}
+#define LCD_HOST            SPI2_HOST
+#define LCD_PIXEL_CLOCK_HZ  (20 * 1000 * 1000)
+#define LCD_BACKLIGHT_ON    1
+#define LVGL_DRAW_BUF_LINES 20
+#define LVGL_TICK_PERIOD_MS 2
+
+static const char *TAG = "board";
+
+static _lock_t s_lvgl_lock;
 
 void board_display_lock(void)
 {
+    _lock_acquire(&s_lvgl_lock);
 }
 
 void board_display_unlock(void)
 {
+    _lock_release(&s_lvgl_lock);
+}
+
+static bool on_flush_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata, void *user_ctx)
+{
+    lv_display_flush_ready((lv_display_t *)user_ctx);
+    return false;
+}
+
+static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+{
+    esp_lcd_panel_handle_t panel = lv_display_get_user_data(disp);
+    /* the SPI LCD is big-endian, so swap the RGB565 bytes */
+    lv_draw_sw_rgb565_swap(px_map, lv_area_get_size(area));
+    esp_lcd_panel_draw_bitmap(panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
+}
+
+static void lvgl_tick_cb(void *arg)
+{
+    lv_tick_inc(LVGL_TICK_PERIOD_MS);
+}
+
+static void lvgl_task(void *arg)
+{
+    while (1) {
+        board_display_lock();
+        uint32_t wait_ms = lv_timer_handler();
+        board_display_unlock();
+        if (wait_ms > 500) {
+            wait_ms = 500;
+        } else if (wait_ms < 10) {
+            wait_ms = 10;
+        }
+        vTaskDelay(pdMS_TO_TICKS(wait_ms));
+    }
+}
+
+esp_err_t board_display_init(void)
+{
+    gpio_config_t bk_gpio_config = {
+        .mode = GPIO_MODE_OUTPUT,
+        .pin_bit_mask = 1ULL << BOARD_LCD_PIN_BACKLIGHT,
+    };
+    ESP_RETURN_ON_ERROR(gpio_config(&bk_gpio_config), TAG, "backlight gpio");
+    gpio_set_level(BOARD_LCD_PIN_BACKLIGHT, !LCD_BACKLIGHT_ON);
+
+    spi_bus_config_t buscfg = {
+        .sclk_io_num = BOARD_LCD_PIN_SCLK,
+        .mosi_io_num = BOARD_LCD_PIN_MOSI,
+        .miso_io_num = -1,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = BOARD_LCD_H_RES * LVGL_DRAW_BUF_LINES * sizeof(uint16_t),
+    };
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_HOST, &buscfg, SPI_DMA_CH_AUTO), TAG, "spi bus");
+
+    esp_lcd_panel_io_handle_t io = NULL;
+    esp_lcd_panel_io_spi_config_t io_config = {
+        .dc_gpio_num = BOARD_LCD_PIN_DC,
+        .cs_gpio_num = BOARD_LCD_PIN_CS,
+        .pclk_hz = LCD_PIXEL_CLOCK_HZ,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+        .spi_mode = 0,
+        .trans_queue_depth = 10,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi(LCD_HOST, &io_config, &io), TAG, "panel io");
+
+    esp_lcd_panel_handle_t panel = NULL;
+    esp_lcd_panel_dev_config_t panel_config = {
+        .reset_gpio_num = BOARD_LCD_PIN_RST,
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB, /* verified on the device: BGR swaps red and blue */
+        .bits_per_pixel = 16,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7789(io, &panel_config, &panel), TAG, "panel");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "panel reset");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(panel), TAG, "panel init");
+    /* this panel needs colour inversion and no mirroring (verified on the device) */
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_invert_color(panel, true), TAG, "panel invert");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_mirror(panel, false, false), TAG, "panel mirror");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(panel, true), TAG, "panel on");
+
+    lv_init();
+    lv_display_t *display = lv_display_create(BOARD_LCD_H_RES, BOARD_LCD_V_RES);
+    size_t buf_sz = BOARD_LCD_H_RES * LVGL_DRAW_BUF_LINES * sizeof(lv_color16_t);
+    void *buf1 = spi_bus_dma_memory_alloc(LCD_HOST, buf_sz, 0);
+    void *buf2 = spi_bus_dma_memory_alloc(LCD_HOST, buf_sz, 0);
+    ESP_RETURN_ON_FALSE(buf1 && buf2, ESP_ERR_NO_MEM, TAG, "draw buffers");
+    lv_display_set_buffers(display, buf1, buf2, buf_sz, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_user_data(display, panel);
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_flush_cb(display, lvgl_flush_cb);
+    lv_obj_set_style_bg_color(lv_display_get_screen_active(display), lv_color_black(), 0);
+
+    const esp_timer_create_args_t tick_args = {
+        .callback = lvgl_tick_cb,
+        .name = "lvgl_tick",
+    };
+    esp_timer_handle_t tick_timer = NULL;
+    ESP_RETURN_ON_ERROR(esp_timer_create(&tick_args, &tick_timer), TAG, "tick timer");
+    ESP_RETURN_ON_ERROR(esp_timer_start_periodic(tick_timer, LVGL_TICK_PERIOD_MS * 1000), TAG, "tick start");
+
+    const esp_lcd_panel_io_callbacks_t cbs = {
+        .on_color_trans_done = on_flush_done,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_register_event_callbacks(io, &cbs, display), TAG, "io callbacks");
+
+    xTaskCreate(lvgl_task, "lvgl", 8 * 1024, NULL, 2, NULL);
+
+    /* let the first (black) frame reach the panel before lighting it */
+    vTaskDelay(pdMS_TO_TICKS(150));
+    gpio_set_level(BOARD_LCD_PIN_BACKLIGHT, LCD_BACKLIGHT_ON);
+    return ESP_OK;
 }

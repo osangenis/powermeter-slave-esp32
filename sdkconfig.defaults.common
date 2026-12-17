@@ -1,2 +1,8 @@
 # Settings shared by every firmware in apps/ (both run on the Waveshare ESP32-C6-LCD-1.3)
+CONFIG_IDF_TARGET="esp32c6"
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# LVGL: configured through Kconfig, dark theme, and the font sizes the screens use
+CONFIG_LV_CONF_SKIP=y
+CONFIG_LV_THEME_DEFAULT_DARK=y
+CONFIG_LV_FONT_MONTSERRAT_20=y

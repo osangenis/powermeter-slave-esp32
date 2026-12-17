@@ -1,0 +1,2 @@
+# Extra settings for the COLL demo build (see the Makefile's demo-* targets)
+CONFIG_COLL_DEMO_MODE=y
