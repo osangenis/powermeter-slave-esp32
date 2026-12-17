@@ -45,7 +45,7 @@ The repo holds two firmwares, one per ESP32 role, built from shared code. It fol
 ├── apps/                       One ESP-IDF project per role
 │   ├── coll/                   COLL firmware (collector, next to the power meter)
 │   │   ├── main/               main.c wires components together; screen.c is the COLL screen;
-│   │   │                       demo_source.c produces random readings for the demo build
+│   │   │                       demo_source.c and demo_health.c are used by the demo build
 │   │   ├── components/
 │   │   │   └── em112/          Reads the Carlo Gavazzi EM112 (COLL only)
 │   │   ├── CMakeLists.txt
@@ -57,19 +57,23 @@ The repo holds two firmwares, one per ESP32 role, built from shared code. It fol
 │       ├── CMakeLists.txt
 │       └── sdkconfig.defaults  SEC-only build settings
 ├── components/                 Code shared by both roles
-│   ├── app_config/             Compile-time settings and secrets (Wi-Fi networks, ports)
+│   ├── app_config/             Compile-time settings; secrets are read from .env at build time
 │   ├── board/                  Waveshare ESP32-C6-LCD-1.3: pin map, LCD + LVGL bring-up
-│   ├── wifi_station/           Joins one of the known Wi-Fi networks and keeps it up
+│   ├── net_wifi/               Joins the first known Wi-Fi network that works and keeps it up
 │   ├── power_link/             COLL -> SEC link: reading type, wire format, sender, receiver
 │   └── ui_common/              Shared theme, status bar and number formatting
 ├── examples/
 │   └── hello_world/            Standalone toolchain + LCD check (see Local setup)
 ├── Makefile                    Build and flash commands (run `make help`)
+├── tools/
+│   └── healthcheck-server/     Go server for the COLL demo (run with `make demo-server`)
+├── .env.example                Template for .env (Wi-Fi networks and other secrets)
+├── partitions.csv              Flash layout shared by both firmwares
 ├── sdkconfig.defaults.common   Build settings shared by both firmwares
 └── README.md
 ```
 
-Implemented so far: the display (`board`), the power colour bands (`ui_common`) and the COLL screen, which can be tried with the demo build below. The rest (`wifi_station`, `power_link`, `em112`, `wallbox`, the SEC screen) is still a skeleton: headers describe each module's job and API, and the functions are stubs.
+Implemented so far: the display (`board`), Wi-Fi (`net_wifi`), the power colour bands and status icons (`ui_common`) and the COLL screen, which can be tried with the demo build below. The rest (`power_link`, `em112`, `wallbox`, the SEC screen) is still a skeleton: headers describe each module's job and API, and the functions are stubs.
 
 ### Where code goes
 
@@ -93,7 +97,22 @@ SEC:   power_link (receiver) --\
 
 ### Wi-Fi networks and secrets
 
-The known Wi-Fi networks are compiled in. Copy [secrets.example.h](components/app_config/include/secrets.example.h) to `secrets.h` in the same folder and fill in the real values; `secrets.h` is git-ignored, so credentials never reach this public repo. Without it, the build falls back to the placeholder values.
+Secrets live in a `.env` file at the repo root, which is git-ignored so credentials never reach this public repo:
+
+```sh
+cp .env.example .env    # then edit .env
+```
+
+```sh
+WIFI_1_SSID=my-home-wifi
+WIFI_1_PASSWORD=...
+WIFI_2_SSID=my-phone-hotspot
+WIFI_2_PASSWORD=...
+```
+
+Up to 8 networks can be listed. They are tried in order and the first one that connects wins; if the connection is later lost for good, the list is tried again from the top. The ESP32-C6 only supports 2.4 GHz Wi-Fi.
+
+The values are compiled into the firmware when it is built, so after editing `.env`, build and flash again. Without a `.env` the firmware still builds, with no networks.
 
 ### Building and flashing
 
@@ -103,9 +122,10 @@ The [Makefile](Makefile) at the repo root wraps `idf.py`, so there is no need to
 make help          # list every command and the detected board port
 make demo-flash    # COLL demo: build and flash
 make demo-run      # COLL demo: build, flash and show the serial log
+make demo-server   # COLL demo: run the healthcheck server on this computer
 make coll-flash    # COLL firmware: build and flash
 make sec-flash     # SEC firmware: build and flash
-make clean         # delete all build output
+make clean         # delete all build output and generated configuration
 ```
 
 Each firmware has `-build`, `-flash`, `-monitor` and `-run` commands (`coll-`, `sec-`, `demo-`), and `hello-build`, `hello-flash` and `hello-monitor` drive the example. The board's port is detected automatically; if several boards are connected, pass it explicitly: `make demo-flash PORT=/dev/cu.usbmodem11201`. Exit a serial log with `Ctrl+]`.
@@ -124,6 +144,26 @@ The screen shows the power as a number inside a gauge, coloured by how close it 
 | More than 10% over (above 5.06 kW) | Red, with the background flashing |
 
 The contracted power and both bands are set in [app_config.h](components/app_config/include/app_config.h) (`APP_CONTRACT_POWER_W`, `APP_OVER_BAND_PCT`, `APP_NEAR_BAND_PCT`).
+
+### Status icons and the demo healthcheck
+
+Two icons in the top corners of the screen show connectivity. Each is grey until its first result, then green or red:
+
+| Icon | Meaning |
+|---|---|
+| Top right (Wi-Fi symbol) | Green when connected to a Wi-Fi network with an IP address. |
+| Top left (upload arrow) | Green when the other end answers. In the demo that is the healthcheck server; later it will be SEC. |
+
+In the demo build, COLL also proves the connection end to end: every 5 seconds it posts a healthcheck (its IP, Wi-Fi network, signal strength, uptime and the last reading) to a small Go server running on a computer in the same network.
+
+```sh
+make demo-server   # in one terminal, leave it running
+make demo-flash    # in another
+```
+
+The server ([tools/healthcheck-server](tools/healthcheck-server/main.go), Go standard library only) prints a line per healthcheck, reports when a device goes silent for 15 seconds, and shows the last healthcheck of each device at `http://localhost:8080/`.
+
+COLL finds the server by itself: the server announces a service named `_powermeter-demo._tcp` on the local network (mDNS, the mechanism printers and AirPlay use) and COLL asks the network who offers it, so no address is configured and it keeps working when the computer's IP changes. On macOS the announcement uses the built-in `dns-sd` tool; on Linux it needs `avahi-publish-service` (package `avahi-utils`). If the network blocks this kind of discovery (some guest and corporate networks do), set `DEMO_SERVER_URL=http://<computer-ip>:8080` in `.env` and rebuild. macOS may ask once to allow incoming connections for the server.
 
 ### Open questions
 

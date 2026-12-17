@@ -2,6 +2,10 @@
 CONFIG_IDF_TARGET="esp32c6"
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
+# Flash layout: partitions.csv at the repo root (the default 1 MB app slot is too small with Wi-Fi)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../partitions.csv"
+
 # LVGL: configured through Kconfig, dark theme, and the font sizes the screens use
 CONFIG_LV_CONF_SKIP=y
 CONFIG_LV_THEME_DEFAULT_DARK=y

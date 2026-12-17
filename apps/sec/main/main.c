@@ -8,7 +8,7 @@
  * main.c only wires the components together; the logic lives in them.
  */
 #include "board.h"
-#include "wifi_station.h"
+#include "net_wifi.h"
 #include "power_link.h"
 #include "ui_common.h"
 #include "wallbox.h"
@@ -35,7 +35,7 @@ void app_main(void)
     ui_common_init();
     screen_init();
 
-    wifi_station_start();
+    ESP_ERROR_CHECK(net_wifi_start());
     power_link_receiver_start(on_power_reading, NULL);
 
     wallbox_start(on_wallbox_status, NULL);

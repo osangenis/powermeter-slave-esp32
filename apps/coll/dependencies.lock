@@ -1,4 +1,14 @@
 dependencies:
+  espressif/mdns:
+    component_hash: b45092fd24df8389889e42e2c23aa9490bd4edf763cf912f3db8a4047733da4d
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.16.0
   idf:
     source:
       type: idf
@@ -35,8 +45,9 @@ dependencies:
       type: service
     version: 9.6.0
 direct_dependencies:
+- espressif/mdns
 - idf
 - lvgl/lvgl
-manifest_hash: 443eb9d033f3c1618704f4dce50b19d20e7cf902429a1c87009fc3b126416799
+manifest_hash: de457852ea8f7809a68dd1235e6b54a11ebcab495af6c085b33b245b17aeabd1
 target: esp32c6
 version: 3.0.0

@@ -30,7 +30,11 @@ const char *ui_common_level_name(ui_power_level_t level);
 /* Apply the shared theme to the active screen. Call after board_display_init. */
 void ui_common_init(void);
 
-/* Status bar shown on both devices (not implemented yet) */
+/*
+ * Status icons shown on both devices, grey until first set, then green or red:
+ *   top right - Wi-Fi connection
+ *   top left  - link to the other end (SEC, or the healthcheck server in the COLL demo)
+ */
 void ui_common_set_wifi_connected(bool connected);
 void ui_common_set_link_alive(bool alive);
 

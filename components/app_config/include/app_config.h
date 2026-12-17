@@ -1,28 +1,35 @@
 /*
  * app_config: compile-time configuration shared by COLL and SEC.
  *
- * Non-secret settings live here. Secrets (Wi-Fi passwords, Wallbox
- * credentials) live in secrets.h, which is not committed: copy
- * secrets.example.h to secrets.h and fill it in.
+ * Non-secret settings live here. Secrets (Wi-Fi networks, Wallbox account)
+ * come from the git-ignored .env file at the repo root: copy .env.example
+ * to .env and fill it in. They are compiled in when the firmware is built.
  */
 #pragma once
 
 #include <stddef.h>
-
-#if __has_include("secrets.h")
-#include "secrets.h"
-#else
-#include "secrets.example.h"
-#endif
 
 typedef struct {
     const char *ssid;
     const char *password;
 } wifi_network_t;
 
-/* Known Wi-Fi networks, tried in order. Defined from SECRET_WIFI_NETWORKS. */
+/* Known Wi-Fi networks from .env (WIFI_<n>_SSID / WIFI_<n>_PASSWORD), tried in order */
 extern const wifi_network_t APP_WIFI_NETWORKS[];
 extern const size_t APP_WIFI_NETWORK_COUNT;
+
+/* Wallbox account from .env, used by SEC only */
+extern const char *const APP_WALLBOX_USER;
+extern const char *const APP_WALLBOX_PASSWORD;
+
+/*
+ * Demo healthcheck server (tools/healthcheck-server). It announces this mDNS
+ * service on the local network and COLL looks it up. DEMO_SERVER_URL in .env,
+ * when not empty, skips the lookup.
+ */
+#define APP_DEMO_SERVICE_TYPE   "_powermeter-demo"
+#define APP_DEMO_SERVICE_PROTO  "_tcp"
+extern const char *const APP_DEMO_SERVER_URL;
 
 /*
  * Contracted power and the bands used to colour readings on both screens:

@@ -20,7 +20,7 @@ PORT_ARG  = $(if $(PORT),-p $(PORT),)
 
 .DEFAULT_GOAL := help
 .PHONY: help ports \
-        demo-build demo-flash demo-monitor demo-run \
+        demo-build demo-flash demo-monitor demo-run demo-server \
         coll-build coll-flash coll-monitor coll-run coll-menuconfig \
         sec-build sec-flash sec-monitor sec-run sec-menuconfig \
         hello-build hello-flash hello-monitor \
@@ -45,6 +45,9 @@ demo-monitor: ## COLL demo: show the serial log (exit with Ctrl+])
 
 demo-run: ## COLL demo: build, flash and show the serial log
 	$(IDF) $(DEMO_ARGS) $(PORT_ARG) flash monitor
+
+demo-server: ## COLL demo: run the healthcheck server on this computer (stop with Ctrl+C)
+	cd $(CURDIR)/tools/healthcheck-server && go run . $(if $(SERVER_PORT),-port $(SERVER_PORT),)
 
 coll-build: ## COLL firmware: build
 	$(IDF) -C $(COLL) build
@@ -85,5 +88,6 @@ hello-flash: ## hello_world example: build and flash
 hello-monitor: ## hello_world example: show the serial log
 	$(IDF) -C $(HELLO) $(PORT_ARG) monitor
 
-clean: ## Delete all build output (keeps downloaded components)
+clean: ## Delete all build output and generated configuration (keeps downloaded components)
 	rm -rf $(COLL)/build $(COLL)/build_demo $(SEC)/build $(HELLO)/build
+	rm -f $(COLL)/sdkconfig $(SEC)/sdkconfig $(HELLO)/sdkconfig
