@@ -4,16 +4,20 @@
 #include "esp_check.h"
 #include "esp_timer.h"
 #include "driver/gpio.h"
+#include "driver/ledc.h"
 #include "driver/spi_master.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_st7789.h"
 #include "lvgl.h"
+#include "driver/temperature_sensor.h"
 #include "board.h"
 
 #define LCD_HOST            SPI2_HOST
 #define LCD_PIXEL_CLOCK_HZ  (20 * 1000 * 1000)
-#define LCD_BACKLIGHT_ON    1
+#define BACKLIGHT_PWM_HZ    5000
+#define BACKLIGHT_DUTY_BITS LEDC_TIMER_10_BIT
+#define BACKLIGHT_DUTY_MAX  ((1 << 10) - 1)
 #define LVGL_DRAW_BUF_LINES 20
 #define LVGL_TICK_PERIOD_MS 2
 
@@ -65,14 +69,56 @@ static void lvgl_task(void *arg)
     }
 }
 
+static bool s_backlight_ready;
+
+/* The backlight (active high) is driven by PWM so it can be dimmed. Starts off. */
+static esp_err_t backlight_init(void)
+{
+    gpio_hold_dis(BOARD_LCD_PIN_BACKLIGHT); /* it is held off during a deep sleep */
+    const ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .timer_num = LEDC_TIMER_0,
+        .duty_resolution = BACKLIGHT_DUTY_BITS,
+        .freq_hz = BACKLIGHT_PWM_HZ,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ESP_RETURN_ON_ERROR(ledc_timer_config(&timer), TAG, "backlight timer");
+    const ledc_channel_config_t channel = {
+        .gpio_num = BOARD_LCD_PIN_BACKLIGHT,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_0,
+        .timer_sel = LEDC_TIMER_0,
+        .duty = 0,
+    };
+    ESP_RETURN_ON_ERROR(ledc_channel_config(&channel), TAG, "backlight channel");
+    s_backlight_ready = true;
+    return ESP_OK;
+}
+
+void board_backlight_set(int percent)
+{
+    if (!s_backlight_ready) {
+        return;
+    }
+    percent = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, BACKLIGHT_DUTY_MAX * percent / 100);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+}
+
+void board_backlight_off_for_sleep(void)
+{
+    if (s_backlight_ready) {
+        ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
+        s_backlight_ready = false;
+    }
+    gpio_set_direction(BOARD_LCD_PIN_BACKLIGHT, GPIO_MODE_OUTPUT);
+    gpio_set_level(BOARD_LCD_PIN_BACKLIGHT, 0);
+    gpio_hold_en(BOARD_LCD_PIN_BACKLIGHT);
+}
+
 esp_err_t board_display_init(void)
 {
-    gpio_config_t bk_gpio_config = {
-        .mode = GPIO_MODE_OUTPUT,
-        .pin_bit_mask = 1ULL << BOARD_LCD_PIN_BACKLIGHT,
-    };
-    ESP_RETURN_ON_ERROR(gpio_config(&bk_gpio_config), TAG, "backlight gpio");
-    gpio_set_level(BOARD_LCD_PIN_BACKLIGHT, !LCD_BACKLIGHT_ON);
+    ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
 
     spi_bus_config_t buscfg = {
         .sclk_io_num = BOARD_LCD_PIN_SCLK,
@@ -139,6 +185,26 @@ esp_err_t board_display_init(void)
 
     /* let the first (black) frame reach the panel before lighting it */
     vTaskDelay(pdMS_TO_TICKS(150));
-    gpio_set_level(BOARD_LCD_PIN_BACKLIGHT, LCD_BACKLIGHT_ON);
+    board_backlight_set(100);
     return ESP_OK;
+}
+
+esp_err_t board_temperature_read(float *celsius)
+{
+    static temperature_sensor_handle_t sensor; /* started on first use */
+    if (!sensor) {
+        /* the chip sits around 60 C with Wi-Fi and the backlight on: use the range with headroom above that */
+        temperature_sensor_config_t config = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
+        ESP_RETURN_ON_ERROR(temperature_sensor_install(&config, &sensor), TAG, "temperature sensor install");
+        esp_err_t err = temperature_sensor_enable(sensor);
+        if (err != ESP_OK) {
+            temperature_sensor_uninstall(sensor);
+            sensor = NULL;
+            return err;
+        }
+        ESP_RETURN_ON_ERROR(temperature_sensor_get_celsius(sensor, celsius), TAG, "temperature read");
+        ESP_LOGI(TAG, "chip temperature sensor started: %.1f C", (double)*celsius);
+        return ESP_OK;
+    }
+    return temperature_sensor_get_celsius(sensor, celsius);
 }

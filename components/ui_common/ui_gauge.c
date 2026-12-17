@@ -92,10 +92,11 @@ void ui_gauge_create(void)
     lv_label_set_text(s_status, "");
     lv_obj_center(s_status);
 
-    s_badge = lv_label_create(screen);
+    /* in the footer, to the left of the temperature */
+    s_badge = lv_label_create(ui_common_footer());
     lv_label_set_text(s_badge, "DEMO");
     lv_obj_set_style_text_color(s_badge, lv_color_hex(0xFFD000), 0);
-    lv_obj_align(s_badge, LV_ALIGN_BOTTOM_MID, 0, -6);
+    lv_obj_move_to_index(s_badge, 0);
     lv_obj_set_hidden(s_badge, true);
 
     s_flash_timer = lv_timer_create(flash_cb, FLASH_PERIOD_MS, NULL);

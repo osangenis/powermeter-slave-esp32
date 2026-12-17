@@ -60,6 +60,7 @@ The repo holds two firmwares, one per ESP32 role, built from shared code. It fol
 │   ├── app_config/             Compile-time settings; secrets are read from .env at build time
 │   ├── board/                  Waveshare ESP32-C6-LCD-1.3: pin map, LCD + LVGL bring-up
 │   ├── net_wifi/               Joins the first known Wi-Fi network that works and keeps it up
+│   ├── thermal_guard/          Overheating protection from the chip temperature (dim, then sleep)
 │   ├── power_link/             COLL -> SEC link: reading type, JSON format, discovery, sender, receiver
 │   └── ui_common/              Shared power gauge, colours, status icons and number formatting
 ├── examples/
@@ -151,7 +152,7 @@ Each firmware has `-build`, `-flash`, `-monitor` and `-run` commands (`coll-`, `
 
 ### Demo mode and power colours
 
-`make demo-flash` builds COLL with `CONFIG_COLL_DEMO_MODE`: instead of reading the meter, it shows a new random reading every 2 seconds, between 0 and 125% of the contracted power, so the screens and the link can be checked without any wiring. A yellow "DEMO" badge marks the values as simulated, on COLL and on the SEC that receives them, and each reading is also printed to the serial log with its colour. The demo has its own build folder (`apps/coll/build_demo`), so it does not disturb the normal COLL build.
+`make demo-flash` builds COLL with `CONFIG_COLL_DEMO_MODE`: instead of reading the meter, it shows a new random reading every 2 seconds, between 0 and 125% of the contracted power, so the screens and the link can be checked without any wiring. A yellow "DEMO" badge at the bottom marks the values as simulated, on COLL and on the SEC that receives them, and each reading is also printed to the serial log with its colour. The demo has its own build folder (`apps/coll/build_demo`), so it does not disturb the normal COLL build.
 
 Both screens show the power as a number inside a gauge, coloured by how close it is to the contracted power:
 
@@ -172,6 +173,18 @@ Two icons in the top corners of both screens show connectivity. Each is grey unt
 |---|---|
 | Top right (Wi-Fi symbol) | Green when connected to a Wi-Fi network with an IP address. |
 | Top left (arrow) | The link to the other board. On COLL: green when SEC accepted the last reading. On SEC: green while readings are arriving from COLL. |
+
+The bottom line of both screens shows the temperature of that board's own chip in Celsius, from the ESP32's built-in sensor, refreshed every 5 seconds. It is the temperature of the silicon, which runs warmer than the room, so it tells whether a board is overheating in its enclosure rather than the room temperature. In demo readings the "DEMO" badge sits to its left.
+
+Both boards protect themselves from overheating in three steps, based on that temperature:
+
+| Chip temperature | What happens |
+|---|---|
+| From 70 °C | The temperature on the screen turns orange. |
+| From 80 °C | It turns red, the backlight is dimmed to 20% and Wi-Fi power saving is turned on. This cools the chip by about 5 °C; the link may become slower. |
+| From 90 °C | The screen shows "Too hot", and the board goes to deep sleep for 5 minutes. It then starts again if it reads below 70 °C, otherwise it sleeps 5 minutes more. |
+
+A step is left once the chip is 8 °C below its threshold. While COLL sleeps there are no readings, and SEC shows "Waiting for COLL". This guards against slow overheating (a closed enclosure in summer), not against a hardware fault. The thresholds are the `APP_TEMP_*` settings in [app_config.h](components/app_config/include/app_config.h), and the logic is in [thermal_guard](components/thermal_guard/thermal_guard.c).
 
 **COLL** always shows its own reading, whether or not SEC is reachable ("Waiting for the meter" until the first one).
 

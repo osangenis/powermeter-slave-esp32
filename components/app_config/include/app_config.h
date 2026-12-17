@@ -45,3 +45,22 @@ extern const char *const APP_SEC_URL;
 #define APP_CONTRACT_POWER_W  4600
 #define APP_OVER_BAND_PCT     10
 #define APP_NEAR_BAND_PCT     20
+
+/*
+ * Overheating protection, on both boards, from the temperature of the ESP32
+ * chip itself (it runs 25-35 C above the air around the board):
+ *   from WARN_C      -> the temperature on the screen turns orange
+ *   from REDUCE_C    -> red; the backlight is dimmed and Wi-Fi power saving is
+ *                       turned on, to produce less heat
+ *   from SHUTDOWN_C  -> the board sleeps for SLEEP_S seconds, then starts again
+ *                       if it has cooled below WARN_C (else it sleeps again)
+ * A level is left once the chip is HYSTERESIS_C below its threshold. Reducing
+ * heat cools the chip by about 5 C within seconds, so the hysteresis must be
+ * larger than that or the backlight would keep switching between dim and full.
+ */
+#define APP_TEMP_WARN_C           70
+#define APP_TEMP_REDUCE_C         80
+#define APP_TEMP_SHUTDOWN_C       90
+#define APP_TEMP_HYSTERESIS_C     8
+#define APP_TEMP_SLEEP_S          300
+#define APP_TEMP_DIM_BACKLIGHT_PCT 20

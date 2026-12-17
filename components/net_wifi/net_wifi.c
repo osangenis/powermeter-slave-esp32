@@ -127,6 +127,17 @@ void net_wifi_set_listener(net_wifi_listener_t listener, void *user_ctx)
     s_listener_ctx = user_ctx;
 }
 
+static bool s_started;
+static bool s_power_save;
+
+void net_wifi_set_power_save(bool enabled)
+{
+    s_power_save = enabled;
+    if (s_started) {
+        esp_wifi_set_ps(enabled ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+    }
+}
+
 esp_err_t net_wifi_start(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -159,7 +170,8 @@ esp_err_t net_wifi_start(void)
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "wifi start");
     /* Both boards run from a power supply. The default power saving makes them slow to
      * answer (hundreds of ms) and miss mDNS queries, which breaks the COLL -> SEC link. */
-    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), TAG, "wifi power save");
+    s_started = true;
+    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(s_power_save ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE), TAG, "wifi power save");
 
     ESP_RETURN_ON_FALSE(xTaskCreate(wifi_task, "net_wifi", 4096, NULL, 4, NULL) == pdPASS,
                         ESP_ERR_NO_MEM, TAG, "wifi task");

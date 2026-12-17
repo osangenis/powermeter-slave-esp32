@@ -39,6 +39,13 @@ void ui_common_init(void);
 void ui_common_set_wifi_connected(bool connected);
 void ui_common_set_link_alive(bool alive);
 
+/*
+ * The line at the bottom of the screen. It always shows the temperature of
+ * this board's chip in Celsius, refreshed every few seconds; screens can add
+ * their own items to it (the gauge adds the DEMO badge).
+ */
+lv_obj_t *ui_common_footer(void);
+
 /* Format a power value for display, e.g. "850 W" or "3.42 kW" */
 void ui_common_format_power(float watts, char *buf, size_t buf_size);
 

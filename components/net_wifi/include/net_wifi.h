@@ -22,3 +22,9 @@ esp_err_t net_wifi_start(void);
 esp_err_t net_wifi_wait_connected(int timeout_ms);
 
 bool net_wifi_is_connected(void);
+
+/*
+ * Wi-Fi power saving. Off by default: with it on the radio produces less heat,
+ * but the board answers slowly and the COLL -> SEC link becomes less reliable.
+ */
+void net_wifi_set_power_save(bool enabled);

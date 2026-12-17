@@ -11,6 +11,7 @@
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "board.h"
+#include "thermal_guard.h"
 #include "net_wifi.h"
 #include "power_link.h"
 #include "ui_common.h"
@@ -41,6 +42,7 @@ static void on_reading(const power_reading_t *reading, void *user_ctx)
 
 void app_main(void)
 {
+    thermal_guard_start(); /* first: after an overheating sleep it may go back to sleep */
     ESP_ERROR_CHECK(board_display_init());
     ui_common_init();
     screen_init();

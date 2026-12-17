@@ -24,3 +24,18 @@ esp_err_t board_display_init(void);
 /* Take/release the LVGL lock around any lv_* call made outside the LVGL task. */
 void board_display_lock(void);
 void board_display_unlock(void);
+
+/* Backlight brightness, 0 (off) to 100 (full, the value after board_display_init). */
+void board_backlight_set(int percent);
+
+/*
+ * Turn the backlight off and keep it off through deep sleep. Call right before
+ * esp_deep_sleep_start; the next start-up lights it again.
+ */
+void board_backlight_off_for_sleep(void);
+
+/*
+ * Temperature of the ESP32 chip itself, in degrees Celsius, from its built-in
+ * sensor. It runs warmer than the room, more so with Wi-Fi and the backlight on.
+ */
+esp_err_t board_temperature_read(float *celsius);
