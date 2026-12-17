@@ -1,0 +1,15 @@
+# macOS / editors
+.DS_Store
+.vscode/
+
+# Local ESP-IDF installer config (machine-specific paths)
+eim_config.toml
+
+# Local firmware dumps of the board
+backups/
+
+# ESP-IDF build output and downloaded components
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
