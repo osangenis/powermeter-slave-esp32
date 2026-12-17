@@ -5,6 +5,9 @@
 # Local ESP-IDF installer config (machine-specific paths)
 eim_config.toml
 
+# Real credentials (copy secrets.example.h to secrets.h)
+secrets.h
+
 # Local firmware dumps of the board
 backups/
 

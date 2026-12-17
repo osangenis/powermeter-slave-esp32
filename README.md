@@ -15,6 +15,80 @@ This project implements a Powermeter Slave using the ESP32 microcontroller. It a
 - Wallbox Pulsar Max
 - Waveshare ESP32-C6-LCD-1.3-M (Waveshare SKU 33644): https://docs.waveshare.com/ESP32-C6-LCD-1.3
 
+## Repository structure
+
+The repo holds two firmwares, one per ESP32 role, built from shared code. It follows the usual ESP-IDF layout: each firmware is a project, and all reusable code is a *component* (a folder with its own `CMakeLists.txt`, a public `include/` and private sources).
+
+```text
+.
+├── apps/                       One ESP-IDF project per role
+│   ├── coll/                   COLL firmware (collector, next to the power meter)
+│   │   ├── main/               main.c wires components together; screen.c is the COLL screen
+│   │   ├── components/
+│   │   │   └── em112/          Reads the Carlo Gavazzi EM112 (COLL only)
+│   │   ├── CMakeLists.txt
+│   │   └── sdkconfig.defaults  COLL-only build settings
+│   └── sec/                    SEC firmware (secondary display)
+│       ├── main/               main.c wires components together; screen.c is the SEC screen
+│       ├── components/
+│       │   └── wallbox/        Gets the Wallbox Pulsar Max consumption (SEC only)
+│       ├── CMakeLists.txt
+│       └── sdkconfig.defaults  SEC-only build settings
+├── components/                 Code shared by both roles
+│   ├── app_config/             Compile-time settings and secrets (Wi-Fi networks, ports)
+│   ├── board/                  Waveshare ESP32-C6-LCD-1.3: pin map, LCD + LVGL bring-up
+│   ├── wifi_station/           Joins one of the known Wi-Fi networks and keeps it up
+│   ├── power_link/             COLL -> SEC link: reading type, wire format, sender, receiver
+│   └── ui_common/              Shared theme, status bar and number formatting
+├── examples/
+│   └── hello_world/            Standalone toolchain + LCD check (see Local setup)
+├── sdkconfig.defaults.common   Build settings shared by both firmwares
+└── README.md
+```
+
+Everything under `apps/` and `components/` is currently a skeleton: the headers describe each module's job and API, and the functions are stubs. Both firmwares build but do nothing yet.
+
+### Where code goes
+
+- **Used by both roles:** a component in `components/`.
+- **Used by one role only:** a component in that app's `components/` folder.
+- **`main/`** stays thin: it starts the components and connects them, and holds that role's screen.
+- **Dependencies between components** are declared with `REQUIRES` in the component's `CMakeLists.txt`. Shared components must not depend on role-only ones.
+
+### Data flow
+
+```text
+COLL:  EM112 --> em112 --> screen
+                       \--> power_link (sender) ==Wi-Fi==> SEC
+
+SEC:   power_link (receiver) --\
+                                +--> screen (total power, % used by the Wallbox)
+       Wallbox --> wallbox -----/
+```
+
+`power_reading_t` ([power_reading.h](components/power_link/include/power_reading.h)) is the one data type that crosses module and device boundaries. SEC announces itself on the network by name (mDNS) and COLL looks it up, so no IP address is hardcoded.
+
+### Wi-Fi networks and secrets
+
+The known Wi-Fi networks are compiled in. Copy [secrets.example.h](components/app_config/include/secrets.example.h) to `secrets.h` in the same folder and fill in the real values; `secrets.h` is git-ignored, so credentials never reach this public repo. Without it, the build falls back to the placeholder values.
+
+### Building a firmware
+
+```sh
+source ~/.espressif/tools/activate_idf_v6.1.1.sh
+cd apps/coll            # or apps/sec
+idf.py set-target esp32c6
+idf.py build
+idf.py -p /dev/cu.usbmodem11201 flash monitor
+```
+
+### Open questions
+
+These decide the implementation of two modules, but not the structure:
+
+- **How COLL reads the EM112.** The Modbus variant of the EM112 talks RS485 Modbus RTU (not I2C), so COLL needs an RS485 transceiver on a UART. If the Wallbox already polls the meter on that bus as Modbus master, COLL cannot be a second master and would have to listen passively to that traffic instead. To confirm against the installed meter variant and wiring.
+- **How SEC reaches the Pulsar Max.** Wallbox does not document a local network API for it; the candidates are the Wallbox cloud API or Bluetooth. To be investigated.
+
 ## Local setup
 
 Development uses [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32c6/get-started/index.html) v6.1.1, Espressif's official framework, installed with the ESP-IDF Installation Manager (`eim`). The steps below are for macOS on Apple Silicon and were verified on macOS 26.6 by building and flashing the `hello_world` example to the board.
@@ -76,10 +150,10 @@ If the board is not detected or flashing hangs, hold the BOOT button while plugg
 
 ### 6. Check the setup with `hello_world`
 
-The [hello_world/](hello_world/) project in this repo prints to the serial console and shows the same greeting on the board's LCD (ST7789, 240x240, drawn with LVGL).
+The [examples/hello_world/](examples/hello_world/) project in this repo prints to the serial console and shows the same greeting on the board's LCD (ST7789, 240x240, drawn with LVGL).
 
 ```sh
-cd hello_world
+cd examples/hello_world
 idf.py set-target esp32c6
 idf.py build
 idf.py -p /dev/cu.usbmodem11201 flash monitor
