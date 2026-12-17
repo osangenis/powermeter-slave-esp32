@@ -45,7 +45,7 @@ The repo holds two firmwares, one per ESP32 role, built from shared code. It fol
 ├── apps/                       One ESP-IDF project per role
 │   ├── coll/                   COLL firmware (collector, next to the power meter)
 │   │   ├── main/               main.c wires components together; screen.c is the COLL screen;
-│   │   │                       demo_source.c and demo_health.c are used by the demo build
+│   │   │                       demo_source.c makes the random readings of the demo build
 │   │   ├── components/
 │   │   │   └── em112/          Reads the Carlo Gavazzi EM112 (COLL only)
 │   │   ├── CMakeLists.txt
@@ -60,20 +60,20 @@ The repo holds two firmwares, one per ESP32 role, built from shared code. It fol
 │   ├── app_config/             Compile-time settings; secrets are read from .env at build time
 │   ├── board/                  Waveshare ESP32-C6-LCD-1.3: pin map, LCD + LVGL bring-up
 │   ├── net_wifi/               Joins the first known Wi-Fi network that works and keeps it up
-│   ├── power_link/             COLL -> SEC link: reading type, wire format, sender, receiver
-│   └── ui_common/              Shared theme, status bar and number formatting
+│   ├── power_link/             COLL -> SEC link: reading type, JSON format, discovery, sender, receiver
+│   └── ui_common/              Shared power gauge, colours, status icons and number formatting
 ├── examples/
 │   └── hello_world/            Standalone toolchain + LCD check (see Local setup)
 ├── Makefile                    Build and flash commands (run `make help`)
 ├── tools/
-│   └── healthcheck-server/     Go server for the COLL demo (run with `make demo-server`)
+│   └── simulator/              Go tool that plays SEC or COLL on a computer (`make sim-sec`, `make sim-coll`)
 ├── .env.example                Template for .env (Wi-Fi networks and other secrets)
 ├── partitions.csv              Flash layout shared by both firmwares
 ├── sdkconfig.defaults.common   Build settings shared by both firmwares
 └── README.md
 ```
 
-Implemented so far: the display (`board`), Wi-Fi (`net_wifi`), the power colour bands and status icons (`ui_common`) and the COLL screen, which can be tried with the demo build below. The rest (`power_link`, `em112`, `wallbox`, the SEC screen) is still a skeleton: headers describe each module's job and API, and the functions are stubs.
+Implemented so far: the display (`board`), Wi-Fi (`net_wifi`), the power gauge, colour bands and status icons (`ui_common`), the COLL to SEC link (`power_link`) and both screens. COLL has no meter yet, so it only has readings to send in the demo build. Still a skeleton: `em112` and `wallbox` (headers describe each module's job and API, and the functions are stubs), and with it the Wallbox share on the SEC screen.
 
 ### Where code goes
 
@@ -90,10 +90,28 @@ COLL:  EM112 --> em112 --> screen
 
 SEC:   power_link (receiver) --\
                                 +--> screen (total power, % used by the Wallbox)
-       Wallbox --> wallbox -----/
+       Wallbox --> wallbox -----/        (the Wallbox part is not implemented yet)
 ```
 
-`power_reading_t` ([power_reading.h](components/power_link/include/power_reading.h)) is the one data type that crosses module and device boundaries. SEC announces itself on the network by name (mDNS) and COLL looks it up, so no IP address is hardcoded.
+`power_reading_t` ([power_reading.h](components/power_link/include/power_reading.h)) is the one data type that crosses module and device boundaries.
+
+### The link between COLL and SEC
+
+SEC is the server and COLL the client, both on the same Wi-Fi network ([power_link.h](components/power_link/include/power_link.h)):
+
+1. **SEC announces itself.** It takes the network name `powermeter-sec.local` and announces a service named `_powermeter-sec._tcp` (mDNS, the mechanism printers and AirPlay use).
+2. **COLL finds SEC** by asking the network who offers that service, so no IP address is configured and the link survives address changes.
+3. **COLL posts every reading** to `http://<SEC>/reading` as JSON, and SEC answers `{"ok":true}`:
+
+   ```json
+   {"seq":12,"uptime_ms":24031,"power_w":4253.0,"voltage_v":228.4,"current_a":18.70,"energy_kwh":1234.5,"demo":false}
+   ```
+
+   `demo` is `true` for simulated readings, so SEC can mark them as such.
+
+Sending never holds up reading the meter: only the latest reading is kept for sending. When a post fails, COLL forgets SEC's address and looks for it again every few seconds until it is back.
+
+If the network blocks this kind of discovery (some guest and corporate networks do), set `SEC_URL=http://<SEC-ip>` in `.env` and rebuild COLL.
 
 ### Wi-Fi networks and secrets
 
@@ -122,19 +140,20 @@ The [Makefile](Makefile) at the repo root wraps `idf.py`, so there is no need to
 make help          # list every command and the detected board port
 make demo-flash    # COLL demo: build and flash
 make demo-run      # COLL demo: build, flash and show the serial log
-make demo-server   # COLL demo: run the healthcheck server on this computer
 make coll-flash    # COLL firmware: build and flash
 make sec-flash     # SEC firmware: build and flash
+make sim-sec       # this computer acts as SEC (to test a COLL board)
+make sim-coll      # this computer acts as COLL (to test a SEC board)
 make clean         # delete all build output and generated configuration
 ```
 
-Each firmware has `-build`, `-flash`, `-monitor` and `-run` commands (`coll-`, `sec-`, `demo-`), and `hello-build`, `hello-flash` and `hello-monitor` drive the example. The board's port is detected automatically; if several boards are connected, pass it explicitly: `make demo-flash PORT=/dev/cu.usbmodem11201`. Exit a serial log with `Ctrl+]`.
+Each firmware has `-build`, `-flash`, `-monitor` and `-run` commands (`coll-`, `sec-`, `demo-`), and `hello-build`, `hello-flash` and `hello-monitor` drive the example. The board's port is detected automatically when one board is connected. With both boards plugged in, `make ports` lists them and each command needs its port: `make sec-flash PORT=/dev/cu.usbmodem11201`. Exit a serial log with `Ctrl+]`.
 
 ### Demo mode and power colours
 
-`make demo-flash` builds COLL with `CONFIG_COLL_DEMO_MODE`: instead of reading the meter, it shows a new random reading every 2 seconds, between 0 and 125% of the contracted power, so the screen can be checked without any wiring. A yellow "DEMO" badge marks the values as simulated, and each reading is also printed to the serial log with its colour. The demo has its own build folder (`apps/coll/build_demo`), so it does not disturb the normal COLL build.
+`make demo-flash` builds COLL with `CONFIG_COLL_DEMO_MODE`: instead of reading the meter, it shows a new random reading every 2 seconds, between 0 and 125% of the contracted power, so the screens and the link can be checked without any wiring. A yellow "DEMO" badge marks the values as simulated, on COLL and on the SEC that receives them, and each reading is also printed to the serial log with its colour. The demo has its own build folder (`apps/coll/build_demo`), so it does not disturb the normal COLL build.
 
-The screen shows the power as a number inside a gauge, coloured by how close it is to the contracted power:
+Both screens show the power as a number inside a gauge, coloured by how close it is to the contracted power:
 
 | Reading, with 4.6 kW contracted | Colour |
 |---|---|
@@ -145,25 +164,44 @@ The screen shows the power as a number inside a gauge, coloured by how close it 
 
 The contracted power and both bands are set in [app_config.h](components/app_config/include/app_config.h) (`APP_CONTRACT_POWER_W`, `APP_OVER_BAND_PCT`, `APP_NEAR_BAND_PCT`).
 
-### Status icons and the demo healthcheck
+### Status icons and what each screen shows
 
-Two icons in the top corners of the screen show connectivity. Each is grey until its first result, then green or red:
+Two icons in the top corners of both screens show connectivity. Each is grey until its first result, then green or red:
 
 | Icon | Meaning |
 |---|---|
 | Top right (Wi-Fi symbol) | Green when connected to a Wi-Fi network with an IP address. |
-| Top left (upload arrow) | Green when the other end answers. In the demo that is the healthcheck server; later it will be SEC. |
+| Top left (arrow) | The link to the other board. On COLL: green when SEC accepted the last reading. On SEC: green while readings are arriving from COLL. |
 
-In the demo build, COLL also proves the connection end to end: every 5 seconds it posts a healthcheck (its IP, Wi-Fi network, signal strength, uptime and the last reading) to a small Go server running on a computer in the same network.
+**COLL** always shows its own reading, whether or not SEC is reachable ("Waiting for the meter" until the first one).
+
+**SEC** shows a reading only when it can be trusted to be current:
+
+| Situation | SEC screen |
+|---|---|
+| Not connected to Wi-Fi | "No Wi-Fi", empty gauge |
+| On Wi-Fi, but no reading from COLL in the last 10 seconds | "Waiting for COLL", empty gauge |
+| Readings arriving | The gauge, same as on COLL |
+
+The 10 seconds are `APP_LINK_STALE_MS` in [app_config.h](components/app_config/include/app_config.h).
+
+### Testing with one board: the simulator
+
+[tools/simulator](tools/simulator/main.go) (Go, standard library only) plays either role on a computer in the same network, so each firmware can be tested with a single board:
 
 ```sh
-make demo-server   # in one terminal, leave it running
+# Test SEC: the computer sends a random demo reading every 2 seconds
+make sec-flash
+make sim-coll
+
+# Test COLL: the computer announces itself as SEC and prints what it receives
+make sim-sec       # in one terminal, leave it running
 make demo-flash    # in another
 ```
 
-The server ([tools/healthcheck-server](tools/healthcheck-server/main.go), Go standard library only) prints a line per healthcheck, reports when a device goes silent for 15 seconds, and shows the last healthcheck of each device at `http://localhost:8080/`.
+`make sim-coll` sends to `http://powermeter-sec.local/reading`; to use an address instead: `make sim-coll SEC_URL=http://192.168.1.30/reading`. `make sim-sec` listens on port 8080 (`SIM_PORT=...` to change it) and reports when COLL goes silent for 10 seconds. Its announcement uses the built-in `dns-sd` tool on macOS; on Linux it needs `avahi-publish-service` (package `avahi-utils`). macOS may ask once to allow incoming connections. Do not run `make sim-sec` while a real SEC board is on the network: COLL would send to whichever it finds first.
 
-COLL finds the server by itself: the server announces a service named `_powermeter-demo._tcp` on the local network (mDNS, the mechanism printers and AirPlay use) and COLL asks the network who offers it, so no address is configured and it keeps working when the computer's IP changes. On macOS the announcement uses the built-in `dns-sd` tool; on Linux it needs `avahi-publish-service` (package `avahi-utils`). If the network blocks this kind of discovery (some guest and corporate networks do), set `DEMO_SERVER_URL=http://<computer-ip>:8080` in `.env` and rebuild. macOS may ask once to allow incoming connections for the server.
+With two boards, flash one with `make sec-flash` and the other with `make demo-flash`: the SEC screen then follows the COLL screen.
 
 ### Open questions
 

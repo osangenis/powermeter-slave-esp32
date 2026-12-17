@@ -157,6 +157,9 @@ esp_err_t net_wifi_start(void)
     ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG, "wifi storage");
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "wifi mode");
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "wifi start");
+    /* Both boards run from a power supply. The default power saving makes them slow to
+     * answer (hundreds of ms) and miss mDNS queries, which breaks the COLL -> SEC link. */
+    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), TAG, "wifi power save");
 
     ESP_RETURN_ON_FALSE(xTaskCreate(wifi_task, "net_wifi", 4096, NULL, 4, NULL) == pdPASS,
                         ESP_ERR_NO_MEM, TAG, "wifi task");

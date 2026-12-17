@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=6.0"
+  # mDNS: SEC announces itself, COLL looks it up
+  espressif/mdns: ">=1.4"

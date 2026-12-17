@@ -19,7 +19,7 @@ static float random_between(float min, float max)
 
 static void demo_task(void *arg)
 {
-    power_reading_t reading = {0};
+    power_reading_t reading = {.demo = true};
     while (1) {
         reading.sequence++;
         reading.timestamp_ms = esp_timer_get_time() / 1000;

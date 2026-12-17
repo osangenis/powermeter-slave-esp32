@@ -42,7 +42,7 @@ def main():
         "#define SECRET_WIFI_NETWORK_COUNT %d" % len(networks),
         "#define SECRET_WIFI_NETWORKS " + " ".join(
             "{ %s, %s }," % (c_string(ssid), c_string(password)) for ssid, password in networks),
-        "#define SECRET_DEMO_SERVER_URL " + c_string(env.get("DEMO_SERVER_URL", "")),
+        "#define SECRET_SEC_URL " + c_string(env.get("SEC_URL", "")),
         "#define SECRET_WALLBOX_USER " + c_string(env.get("WALLBOX_USER", "")),
         "#define SECRET_WALLBOX_PASSWORD " + c_string(env.get("WALLBOX_PASSWORD", "")),
         "",

@@ -23,13 +23,17 @@ extern const char *const APP_WALLBOX_USER;
 extern const char *const APP_WALLBOX_PASSWORD;
 
 /*
- * Demo healthcheck server (tools/healthcheck-server). It announces this mDNS
- * service on the local network and COLL looks it up. DEMO_SERVER_URL in .env,
- * when not empty, skips the lookup.
+ * Link from COLL to SEC. SEC announces this mDNS service on the local network
+ * and COLL looks it up, so no address is configured. SEC_URL in .env, when not
+ * empty (e.g. http://192.168.1.30), skips the lookup.
  */
-#define APP_DEMO_SERVICE_TYPE   "_powermeter-demo"
-#define APP_DEMO_SERVICE_PROTO  "_tcp"
-extern const char *const APP_DEMO_SERVER_URL;
+#define APP_LINK_SERVICE_TYPE   "_powermeter-sec"
+#define APP_LINK_SERVICE_PROTO  "_tcp"
+#define APP_LINK_HOSTNAME       "powermeter-sec"   /* SEC answers as powermeter-sec.local */
+#define APP_LINK_PORT           80
+/* SEC stops showing a reading when nothing has arrived from COLL for this long */
+#define APP_LINK_STALE_MS       10000
+extern const char *const APP_SEC_URL;
 
 /*
  * Contracted power and the bands used to colour readings on both screens:
@@ -41,7 +45,3 @@ extern const char *const APP_DEMO_SERVER_URL;
 #define APP_CONTRACT_POWER_W  4600
 #define APP_OVER_BAND_PCT     10
 #define APP_NEAR_BAND_PCT     20
-
-/* mDNS hostname SEC announces and COLL looks up, and the port SEC listens on */
-#define APP_SEC_HOSTNAME   "powermeter-sec"
-#define APP_LINK_UDP_PORT  47800

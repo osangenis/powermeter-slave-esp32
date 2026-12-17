@@ -1,13 +1,14 @@
 /*
- * ui_common: look and feel shared by the COLL and SEC screens (power
- * levels and their colours, number formatting, the Wi-Fi/link status bar).
- * Each app builds its own screen on top of this in main/screen.c.
+ * ui_common: look and feel shared by the COLL and SEC screens: the power
+ * gauge, power levels and their colours, number formatting and the
+ * Wi-Fi/link status icons. Each app decides what to show in main/screen.c.
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 #include "lvgl.h"
+#include "power_reading.h"
 
 /*
  * 84 px font for the main reading. Contains only the characters 0-9, "." and "-".
@@ -33,10 +34,20 @@ void ui_common_init(void);
 /*
  * Status icons shown on both devices, grey until first set, then green or red:
  *   top right - Wi-Fi connection
- *   top left  - link to the other end (SEC, or the healthcheck server in the COLL demo)
+ *   top left  - link to the other board (on COLL: SEC answers; on SEC: COLL is sending)
  */
 void ui_common_set_wifi_connected(bool connected);
 void ui_common_set_link_alive(bool alive);
 
 /* Format a power value for display, e.g. "850 W" or "3.42 kW" */
 void ui_common_format_power(float watts, char *buf, size_t buf_size);
+
+/*
+ * The power gauge (ui_gauge.c). Create it once after ui_common_init; it starts
+ * empty. It then shows either a reading (big number, colour by level, flashing
+ * when far over the contract, DEMO badge for simulated readings) or, with no
+ * number at all, a short status text such as "No Wi-Fi".
+ */
+void ui_gauge_create(void);
+void ui_gauge_show_reading(const power_reading_t *reading);
+void ui_gauge_show_status(const char *text);

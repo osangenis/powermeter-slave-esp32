@@ -1,32 +1,34 @@
 /*
  * SEC (secondary) firmware.
  *
- *   COLL --Wi-Fi--> power_link receiver --\
- *                                          +--> screen (total power, % used by the Wallbox)
- *   Wallbox Pulsar Max --> wallbox -------/
+ *   COLL --Wi-Fi--> power_link receiver --> screen (total power)
+ *
+ * SEC announces itself on the network and COLL posts readings to it. The
+ * screen shows a reading only while Wi-Fi is up and COLL is sending.
+ * Still to come: the Wallbox consumption (wallbox component) and its share
+ * of the total on the screen.
  *
  * main.c only wires the components together; the logic lives in them.
  */
+#include "esp_log.h"
 #include "board.h"
 #include "net_wifi.h"
 #include "power_link.h"
 #include "ui_common.h"
-#include "wallbox.h"
 #include "screen.h"
 
-static power_reading_t s_total;
-static wallbox_status_t s_wallbox;
+static const char *TAG = "sec";
+
+static void on_wifi_change(bool connected, void *user_ctx)
+{
+    ui_common_set_wifi_connected(connected);
+    screen_on_wifi(connected);
+}
 
 static void on_power_reading(const power_reading_t *reading, void *user_ctx)
 {
-    s_total = *reading;
-    screen_show(&s_total, &s_wallbox);
-}
-
-static void on_wallbox_status(const wallbox_status_t *status, void *user_ctx)
-{
-    s_wallbox = *status;
-    screen_show(&s_total, &s_wallbox);
+    ESP_LOGI(TAG, "reading from COLL: %.0f W%s", (double)reading->power_w, reading->demo ? " (demo)" : "");
+    screen_on_reading(reading);
 }
 
 void app_main(void)
@@ -35,8 +37,7 @@ void app_main(void)
     ui_common_init();
     screen_init();
 
+    net_wifi_set_listener(on_wifi_change, NULL);
     ESP_ERROR_CHECK(net_wifi_start());
-    power_link_receiver_start(on_power_reading, NULL);
-
-    wallbox_start(on_wallbox_status, NULL);
+    ESP_ERROR_CHECK(power_link_receiver_start(on_power_reading, NULL));
 }

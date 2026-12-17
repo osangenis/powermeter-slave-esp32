@@ -1,4 +1,0 @@
-dependencies:
-  idf: ">=6.0"
-  # mDNS: finds the demo healthcheck server (and later SEC) on the local network
-  espressif/mdns: ">=1.4"
